@@ -1,6 +1,44 @@
 // Spacer: an empty, semi-transparent window used as a placeholder tile in AeroSpace.
 // Each launch (or Spotlight re-launch, or Cmd+N) opens one more spacer window.
+// Drag with mouse or pen to draw (nothing is saved). Option-drag moves the window. Cmd+K clears.
 import AppKit
+
+// Scratch canvas: strokes live in memory only and vanish when the window closes.
+final class DrawView: NSView {
+    private var strokes: [NSBezierPath] = []
+    private let ink = NSColor.systemOrange
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }   // draw without a focus click first
+
+    override func mouseDown(with e: NSEvent) {
+        if e.modifierFlags.contains(.option) { window?.performDrag(with: e); return }
+        let path = NSBezierPath()
+        path.lineWidth = 2.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        path.move(to: convert(e.locationInWindow, from: nil))
+        strokes.append(path)
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        guard let path = strokes.last, !e.modifierFlags.contains(.option) else { return }
+        let from = path.currentPoint
+        let to = convert(e.locationInWindow, from: nil)
+        path.line(to: to)
+        // Redraw only the new segment's area, so long drawings stay fast.
+        let r = NSRect(x: min(from.x, to.x), y: min(from.y, to.y),
+                       width: abs(from.x - to.x), height: abs(from.y - to.y)).insetBy(dx: -4, dy: -4)
+        setNeedsDisplay(r)
+    }
+
+    override func draw(_ dirty: NSRect) {
+        ink.setStroke()
+        for p in strokes where p.bounds.insetBy(dx: -4, dy: -4).intersects(dirty) { p.stroke() }
+    }
+
+    @objc func clear(_ sender: Any?) { strokes.removeAll(); needsDisplay = true }
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var windows: [NSWindow] = []
@@ -37,7 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.backgroundColor = NSColor.black.withAlphaComponent(0.18)   // tint + opacity
         w.hasShadow = false
         w.isReleasedWhenClosed = false
-        w.isMovableByWindowBackground = true
+        w.isMovableByWindowBackground = false   // plain drag draws; Option-drag moves
+        let canvas = DrawView()
+        w.contentView = canvas
+        w.makeFirstResponder(canvas)
         w.makeKeyAndOrderFront(nil)
         windows.removeAll { !$0.isVisible }
         windows.append(w)
@@ -48,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem(); main.addItem(appItem)
         let app = NSMenu()
         app.addItem(withTitle: "New Spacer", action: #selector(newSpacer), keyEquivalent: "n")
+        app.addItem(withTitle: "Clear Drawing", action: #selector(DrawView.clear(_:)), keyEquivalent: "k")
         app.addItem(withTitle: "Close Spacer", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Spacer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
