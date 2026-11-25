@@ -1,6 +1,7 @@
 // Spacer: an empty, semi-transparent window used as a placeholder tile in AeroSpace.
 // Each launch (or Spotlight re-launch, or Cmd+N) opens one more spacer window.
 // Drag with mouse or pen to draw (nothing is saved). Option-drag moves the window. Cmd+K clears.
+// Cmd+C copies the drawing (strokes only, transparent background) as a PNG.
 import AppKit
 
 // Scratch canvas: strokes live in memory only and vanish when the window closes.
@@ -38,6 +39,19 @@ final class DrawView: NSView {
     }
 
     @objc func clear(_ sender: Any?) { strokes.removeAll(); needsDisplay = true }
+
+    // Copy just the strokes, cropped, on a transparent background (PNG on the clipboard).
+    @objc func copy(_ sender: Any?) {
+        guard let first = strokes.first else { NSSound.beep(); return }
+        let area = strokes.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
+            .insetBy(dx: -8, dy: -8).intersection(bounds)
+        guard let rep = bitmapImageRepForCachingDisplay(in: area) else { return }
+        cacheDisplay(in: area, to: rep)   // renders only draw(), not the window tint
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setData(png, forType: .png)
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -89,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem(); main.addItem(appItem)
         let app = NSMenu()
         app.addItem(withTitle: "New Spacer", action: #selector(newSpacer), keyEquivalent: "n")
+        app.addItem(withTitle: "Copy Drawing", action: #selector(DrawView.copy(_:)), keyEquivalent: "c")
         app.addItem(withTitle: "Clear Drawing", action: #selector(DrawView.clear(_:)), keyEquivalent: "k")
         app.addItem(withTitle: "Close Spacer", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         app.addItem(.separator())
