@@ -10,6 +10,7 @@ It's one Swift file with no dependencies, no settings, no saved state and no net
 - **Draw:** drag with the mouse or a pen. Drawings live only in memory and disappear when the window closes.
 - **Copy the drawing:** ⌘C puts the strokes on the clipboard as a PNG, cropped to the drawing with a transparent background, ready to paste into a notes app.
 - **Clear the drawing:** ⌘K.
+- **Undo / redo a stroke:** ⌘Z removes the last stroke, ⇧⌘Z puts it back.
 - **Move the window:** hold ⌥ (Option) and drag. In a tiling manager you'll usually move it with the manager's own keys anyway.
 - **Close:** ⌘W closes one spacer, and Spacer quits when the last one closes. ⌘Q closes them all.
 

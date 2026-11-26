@@ -2,11 +2,13 @@
 // Each launch (or Spotlight re-launch, or Cmd+N) opens one more spacer window.
 // Drag with mouse or pen to draw (nothing is saved). Option-drag moves the window. Cmd+K clears.
 // Cmd+C copies the drawing (strokes only, transparent background) as a PNG.
+// Cmd+Z undoes the last stroke, Shift+Cmd+Z redoes it.
 import AppKit
 
 // Scratch canvas: strokes live in memory only and vanish when the window closes.
 final class DrawView: NSView {
     private var strokes: [NSBezierPath] = []
+    private var undone: [NSBezierPath] = []   // redo stack, emptied by any new stroke
     private let ink = NSColor.systemOrange
 
     override var acceptsFirstResponder: Bool { true }
@@ -20,6 +22,12 @@ final class DrawView: NSView {
         path.lineJoinStyle = .round
         path.move(to: convert(e.locationInWindow, from: nil))
         strokes.append(path)
+        undone.removeAll()
+    }
+
+    // A click without a drag leaves an invisible stroke; drop it so undo never skips nothing.
+    override func mouseUp(with e: NSEvent) {
+        if let p = strokes.last, p.elementCount < 2 { strokes.removeLast() }
     }
 
     override func mouseDragged(with e: NSEvent) {
@@ -38,7 +46,19 @@ final class DrawView: NSView {
         for p in strokes where p.bounds.insetBy(dx: -4, dy: -4).intersects(dirty) { p.stroke() }
     }
 
-    @objc func clear(_ sender: Any?) { strokes.removeAll(); needsDisplay = true }
+    @objc func clear(_ sender: Any?) { strokes.removeAll(); undone.removeAll(); needsDisplay = true }
+
+    @objc func undoStroke(_ sender: Any?) {
+        guard let p = strokes.popLast() else { NSSound.beep(); return }
+        undone.append(p)
+        setNeedsDisplay(p.bounds.insetBy(dx: -4, dy: -4))
+    }
+
+    @objc func redoStroke(_ sender: Any?) {
+        guard let p = undone.popLast() else { NSSound.beep(); return }
+        strokes.append(p)
+        setNeedsDisplay(p.bounds.insetBy(dx: -4, dy: -4))
+    }
 
     // Copy just the strokes, cropped, on a transparent background (PNG on the clipboard).
     @objc func copy(_ sender: Any?) {
@@ -103,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem(); main.addItem(appItem)
         let app = NSMenu()
         app.addItem(withTitle: "New Spacer", action: #selector(newSpacer), keyEquivalent: "n")
+        app.addItem(withTitle: "Undo Stroke", action: #selector(DrawView.undoStroke(_:)), keyEquivalent: "z")
+        app.addItem(withTitle: "Redo Stroke", action: #selector(DrawView.redoStroke(_:)), keyEquivalent: "Z")
         app.addItem(withTitle: "Copy Drawing", action: #selector(DrawView.copy(_:)), keyEquivalent: "c")
         app.addItem(withTitle: "Clear Drawing", action: #selector(DrawView.clear(_:)), keyEquivalent: "k")
         app.addItem(withTitle: "Close Spacer", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
