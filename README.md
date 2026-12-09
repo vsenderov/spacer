@@ -62,3 +62,7 @@ The ink colour is `ink` in `DrawView`.
 
 Spacer stays minimal on purpose.
 Features that add startup cost, settings, persistence or dependencies are out of scope.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
