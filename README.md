@@ -1,35 +1,64 @@
 # Spacer
 
-A tiny macOS app that opens an empty, semi-transparent window. It's meant for tiling window managers such as [AeroSpace](https://github.com/nikitabobko/AeroSpace): drop a Spacer into the layout to pad or hold a spot without opening a real app. You can also scribble on it with a mouse or pen.
+A tiny macOS app that opens an empty, semi-transparent window.
+Use it as a placeholder tile in a tiling window manager, or as a scratch pad for quick sketches.
 
-It's one Swift file with no dependencies, no settings, no saved state and no network access, and it starts instantly.
+Spacer is one Swift file with no dependencies, no settings, no saved state and no network access, and it starts instantly.
+It works on its own, on any Mac.
+I mostly use it with [AeroSpace](https://github.com/nikitabobko/AeroSpace), where a spacer holds or pads a spot in the layout without opening a real app.
 
 ## Use
 
-- **Open a spacer:** launch Spacer (for example ⌘Space, "spac"). Every launch opens another window, including launching it again while it's already running. ⌘N does the same.
-- **Draw:** drag with the mouse or a pen. Drawings live only in memory and disappear when the window closes.
-- **Copy the drawing:** ⌘C puts the strokes on the clipboard as a PNG, cropped to the drawing with a transparent background, ready to paste into a notes app.
-- **Clear the drawing:** ⌘K.
-- **Undo / redo a stroke:** ⌘Z removes the last stroke, ⇧⌘Z puts it back.
-- **Move the window:** hold ⌥ (Option) and drag. In a tiling manager you'll usually move it with the manager's own keys anyway.
-- **Close:** ⌘W closes one spacer, and Spacer quits when the last one closes. ⌘Q closes them all.
+- **Open a spacer:** launch Spacer, for example with Spotlight (Cmd+Space, then "spac").
+  Every launch opens another window, including launching it again while it is already running.
+  Cmd+N does the same.
+- **Draw:** drag with the mouse or a pen.
+  Drawings live only in memory and disappear when the window closes.
+- **Copy the drawing:** Cmd+C puts the strokes on the clipboard as a PNG, cropped to the drawing, with a transparent background and at Retina resolution.
+  Paste it into a notes app or a chat.
+- **Clear the drawing:** Cmd+K.
+- **Undo or redo a stroke:** Cmd+Z removes the last stroke and Shift+Cmd+Z puts it back.
+  A new stroke or Cmd+K clears the redo history.
+- **Move the window:** hold Option and drag.
+- **Close:** Cmd+W closes one spacer.
+  Spacer quits when the last window closes.
+  Cmd+Q closes them all.
 
-Spacer windows are normal titled windows, so tiling managers tile them instead of floating them.
+Spacer windows are normal titled windows, so tiling window managers tile them instead of letting them float.
 
-## Build
+## Install
 
-You need the Xcode command line tools (`xcode-select --install`).
+You need macOS 12 or newer and the Xcode command line tools (`xcode-select --install`).
 
 ```sh
+git clone https://github.com/vsenderov/spacer.git
+cd spacer
 ./build.sh
 ```
 
-This compiles `main.swift` with `swiftc -O`, wraps it in `Spacer.app`, gives it a free ad-hoc signature and copies it to `~/Applications`. Because it isn't notarized, the first launch needs a right-click and **Open**.
+The script compiles `main.swift` with `swiftc -O`, wraps it in `Spacer.app` (bundle id `com.vsenderov.spacer`), signs it with a free ad-hoc signature and installs it to `~/Applications/Spacer.app`.
+The app is not notarized, so the first launch may need a right-click and **Open**.
+
+## Use with AeroSpace
+
+Launching Spacer again opens another window, so a keyboard shortcut that runs `open -a Spacer` adds one more spacer to the current workspace.
+In `~/.config/aerospace/aerospace.toml`, an example binding (not tested on my setup) looks like this:
+
+```toml
+[mode.main.binding]
+    ctrl-shift-space = 'exec-and-forget open -a Spacer'
+```
+
+Pick any key that is free in your configuration.
+Move and resize the spacers with the usual AeroSpace commands.
+My own AeroSpace setup, including the Workspaces panel, is in [vsenderov/workspaces](https://github.com/vsenderov/workspaces).
 
 ## Tweak
 
-Opacity and tint are on the `backgroundColor` line in `main.swift`, and the ink colour is `ink` in `DrawView`.
+The opacity and tint of the window are on the `backgroundColor` line in `main.swift`.
+The ink colour is `ink` in `DrawView`.
 
 ## Scope
 
-Spacer stays minimal on purpose. Features that add startup cost, settings, persistence or dependencies are out of scope.
+Spacer stays minimal on purpose.
+Features that add startup cost, settings, persistence or dependencies are out of scope.
