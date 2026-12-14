@@ -3,13 +3,20 @@
 // Drag with mouse or pen to draw (nothing is saved). Option-drag moves the window. Cmd+K clears.
 // Cmd+C copies the drawing (strokes only, transparent background) as a PNG.
 // Cmd+Z undoes the last stroke, Shift+Cmd+Z redoes it.
+// The Pen menu (Cmd+1..Cmd+7) picks the color of new strokes; the pick is remembered.
 import AppKit
+
+// Pen colors, in Pen menu order; the index of the pick is stored under "pen" (0 = Orange by default).
+let pens: [(name: String, color: NSColor)] = [
+    ("Orange", .systemOrange), ("Red", .systemRed), ("Blue", .systemBlue), ("Green", .systemGreen),
+    ("Purple", .systemPurple), ("Black", .black), ("White", .white),
+]
+func penIndex() -> Int { min(max(UserDefaults.standard.integer(forKey: "pen"), 0), pens.count - 1) }
 
 // Scratch canvas: strokes live in memory only and vanish when the window closes.
 final class DrawView: NSView {
-    private var strokes: [NSBezierPath] = []
-    private var undone: [NSBezierPath] = []   // redo stack, emptied by any new stroke
-    private let ink = NSColor.systemOrange
+    private var strokes: [(path: NSBezierPath, color: NSColor)] = []   // each stroke keeps its own color
+    private var undone: [(path: NSBezierPath, color: NSColor)] = []    // redo stack, emptied by any new stroke
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }   // draw without a focus click first
@@ -21,17 +28,17 @@ final class DrawView: NSView {
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
         path.move(to: convert(e.locationInWindow, from: nil))
-        strokes.append(path)
+        strokes.append((path, pens[penIndex()].color))
         undone.removeAll()
     }
 
     // A click without a drag leaves an invisible stroke; drop it so undo never skips nothing.
     override func mouseUp(with e: NSEvent) {
-        if let p = strokes.last, p.elementCount < 2 { strokes.removeLast() }
+        if let p = strokes.last?.path, p.elementCount < 2 { strokes.removeLast() }
     }
 
     override func mouseDragged(with e: NSEvent) {
-        guard let path = strokes.last, !e.modifierFlags.contains(.option) else { return }
+        guard let path = strokes.last?.path, !e.modifierFlags.contains(.option) else { return }
         let from = path.currentPoint
         let to = convert(e.locationInWindow, from: nil)
         path.line(to: to)
@@ -42,8 +49,10 @@ final class DrawView: NSView {
     }
 
     override func draw(_ dirty: NSRect) {
-        ink.setStroke()
-        for p in strokes where p.bounds.insetBy(dx: -4, dy: -4).intersects(dirty) { p.stroke() }
+        for s in strokes where s.path.bounds.insetBy(dx: -4, dy: -4).intersects(dirty) {
+            s.color.setStroke()
+            s.path.stroke()
+        }
     }
 
     @objc func clear(_ sender: Any?) { strokes.removeAll(); undone.removeAll(); needsDisplay = true }
@@ -51,19 +60,19 @@ final class DrawView: NSView {
     @objc func undoStroke(_ sender: Any?) {
         guard let p = strokes.popLast() else { NSSound.beep(); return }
         undone.append(p)
-        setNeedsDisplay(p.bounds.insetBy(dx: -4, dy: -4))
+        setNeedsDisplay(p.path.bounds.insetBy(dx: -4, dy: -4))
     }
 
     @objc func redoStroke(_ sender: Any?) {
         guard let p = undone.popLast() else { NSSound.beep(); return }
         strokes.append(p)
-        setNeedsDisplay(p.bounds.insetBy(dx: -4, dy: -4))
+        setNeedsDisplay(p.path.bounds.insetBy(dx: -4, dy: -4))
     }
 
     // Copy just the strokes, cropped, on a transparent background (PNG on the clipboard).
     @objc func copy(_ sender: Any?) {
         guard let first = strokes.first else { NSSound.beep(); return }
-        let area = strokes.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
+        let area = strokes.dropFirst().reduce(first.path.bounds) { $0.union($1.path.bounds) }
             .insetBy(dx: -8, dy: -8).intersection(bounds)
         guard let rep = bitmapImageRepForCachingDisplay(in: area) else { return }
         cacheDisplay(in: area, to: rep)   // renders only draw(), not the window tint
@@ -131,7 +140,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Spacer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = app
+        let penItem = NSMenuItem(title: "Pen", action: nil, keyEquivalent: ""); main.addItem(penItem)
+        let pen = NSMenu(title: "Pen")
+        for (i, p) in pens.enumerated() {
+            let item = pen.addItem(withTitle: p.name, action: #selector(pickPen(_:)), keyEquivalent: "\(i + 1)")
+            item.target = self
+            item.tag = i
+            item.state = i == penIndex() ? .on : .off
+        }
+        penItem.submenu = pen
         NSApp.mainMenu = main
+    }
+
+    // New strokes in every spacer use this color; strokes already drawn keep theirs.
+    @objc func pickPen(_ sender: NSMenuItem) {
+        UserDefaults.standard.set(sender.tag, forKey: "pen")
+        sender.menu?.items.forEach { $0.state = $0 === sender ? .on : .off }
     }
 }
 

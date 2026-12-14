@@ -3,7 +3,8 @@
 A tiny macOS app that opens an empty, semi-transparent window.
 Use it as a placeholder tile in a tiling window manager, or as a scratch pad for quick sketches.
 
-Spacer is one Swift file with no dependencies, no settings, no saved state and no network access, and it starts instantly.
+Spacer is one Swift file with no dependencies, no settings window and no network access, and it starts instantly.
+The only thing it remembers is your pen color.
 It works on its own, on any Mac.
 I mostly use it with [AeroSpace](https://github.com/nikitabobko/AeroSpace), where a spacer holds or pads a spot in the layout without opening a real app.
 
@@ -14,7 +15,11 @@ I mostly use it with [AeroSpace](https://github.com/nikitabobko/AeroSpace), wher
   Cmd+N does the same.
 - **Draw:** drag with the mouse or a pen.
   Drawings live only in memory and disappear when the window closes.
-- **Copy the drawing:** Cmd+C puts the strokes on the clipboard as a PNG, cropped to the drawing, with a transparent background and at Retina resolution.
+- **Pick the pen color:** the Pen menu offers Orange (the default), Red, Blue, Green, Purple, Black and White, with Cmd+1 to Cmd+7 as shortcuts.
+  A checkmark shows the current color.
+  The color applies to new strokes only, so what you have already drawn keeps its color.
+  Spacer remembers the pick for all windows, even after a restart.
+- **Copy the drawing:** Cmd+C puts the strokes on the clipboard as a PNG, each in its own color, cropped to the drawing, with a transparent background and at Retina resolution.
   Paste it into a notes app or a chat.
 - **Clear the drawing:** Cmd+K.
 - **Undo or redo a stroke:** Cmd+Z removes the last stroke and Shift+Cmd+Z puts it back.
@@ -56,7 +61,7 @@ My own AeroSpace setup, including the Workspaces panel, is in [vsenderov/workspa
 ## Tweak
 
 The opacity and tint of the window are on the `backgroundColor` line in `main.swift`.
-The ink colour is `ink` in `DrawView`.
+The pen colors are the `pens` list near the top of `main.swift`.
 
 ## Scope
 
