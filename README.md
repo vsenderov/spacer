@@ -21,9 +21,13 @@ I mostly use it with [AeroSpace](https://github.com/nikitabobko/AeroSpace), wher
   Spacer remembers the pick for all windows, even after a restart.
 - **Copy the drawing:** Cmd+C puts the strokes on the clipboard as a PNG, each in its own color, cropped to the drawing, with a transparent background and at Retina resolution.
   Paste it into a notes app or a chat.
+- **Erase strokes:** Pen > Eraser (Cmd+8) turns the cursor into a small ring, and dragging removes every whole stroke it touches.
+  Picking a color switches back to drawing.
+  Eraser mode is not remembered, so Spacer always starts with your last pen color.
 - **Clear the drawing:** Cmd+K.
-- **Undo or redo a stroke:** Cmd+Z removes the last stroke and Shift+Cmd+Z puts it back.
-  A new stroke or Cmd+K clears the redo history.
+- **Undo or redo:** Cmd+Z undoes the last stroke, erase drag or clear, and Shift+Cmd+Z redoes it.
+  An erase drag or a clear comes back as one step, with every stroke in its old place.
+  A new stroke, erase or clear empties the redo history.
 - **Move the window:** hold Option and drag.
 - **Close:** Cmd+W closes one spacer.
   Spacer quits when the last window closes.

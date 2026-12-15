@@ -2,8 +2,9 @@
 // Each launch (or Spotlight re-launch, or Cmd+N) opens one more spacer window.
 // Drag with mouse or pen to draw (nothing is saved). Option-drag moves the window. Cmd+K clears.
 // Cmd+C copies the drawing (strokes only, transparent background) as a PNG.
-// Cmd+Z undoes the last stroke, Shift+Cmd+Z redoes it.
+// Cmd+Z undoes the last stroke, erase drag or clear; Shift+Cmd+Z redoes it.
 // The Pen menu (Cmd+1..Cmd+7) picks the color of new strokes; the pick is remembered.
+// Pen > Eraser (Cmd+8) removes every whole stroke the cursor touches; one erase drag is one undo step.
 import AppKit
 
 // Pen colors, in Pen menu order; the index of the pick is stored under "pen" (0 = Orange by default).
@@ -12,32 +13,93 @@ let pens: [(name: String, color: NSColor)] = [
     ("Purple", .systemPurple), ("Black", .black), ("White", .white),
 ]
 func penIndex() -> Int { min(max(UserDefaults.standard.integer(forKey: "pen"), 0), pens.count - 1) }
+var erasing = false   // Eraser mode is not remembered: each launch starts with the last color
+let eraserRadius: CGFloat = 6
+// A small ring with a light fill, visible on dark and light backgrounds; the hot spot is its center.
+let eraserCursor: NSCursor = {
+    let d = eraserRadius * 2 + 2
+    let img = NSImage(size: NSSize(width: d, height: d), flipped: false) { r in
+        let ring = NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1))
+        NSColor.white.withAlphaComponent(0.5).setFill(); ring.fill()
+        NSColor.black.setStroke(); ring.lineWidth = 1; ring.stroke()
+        return true
+    }
+    return NSCursor(image: img, hotSpot: NSPoint(x: d / 2, y: d / 2))
+}()
+
+// Distance from point p to segment ab, and between segments ab and cd (0 when they cross).
+func dist(_ p: NSPoint, _ a: NSPoint, _ b: NSPoint) -> CGFloat {
+    let dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
+    let t = l == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l))
+    return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}
+func cross(_ o: NSPoint, _ a: NSPoint, _ b: NSPoint) -> CGFloat { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
+func dist(_ a: NSPoint, _ b: NSPoint, _ c: NSPoint, _ d: NSPoint) -> CGFloat {
+    if cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0 { return 0 }
+    return min(dist(a, c, d), dist(b, c, d), dist(c, a, b), dist(d, a, b))
+}
 
 // Scratch canvas: strokes live in memory only and vanish when the window closes.
 final class DrawView: NSView {
-    private var strokes: [(path: NSBezierPath, color: NSColor)] = []   // each stroke keeps its own color
-    private var undone: [(path: NSBezierPath, color: NSColor)] = []    // redo stack, emptied by any new stroke
+    typealias Stroke = (path: NSBezierPath, color: NSColor)
+    // An undo step: one drawn stroke, or the strokes one erase drag removed, with the index each had when removed.
+    enum Edit { case draw(Stroke), erase([(at: Int, stroke: Stroke)]) }
+    private var strokes: [Stroke] = []   // each stroke keeps its own color
+    private var done: [Edit] = []        // undo stack
+    private var undone: [Edit] = []      // redo stack, emptied by any new edit
+    private var erased: [(at: Int, stroke: Stroke)] = []   // what the current erase drag has removed
+    private var lastPoint = NSPoint.zero
+    private var dragErases = false   // the mode at mouse-down holds for the whole drag, even if Cmd+8 is pressed mid-drag
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }   // draw without a focus click first
 
     override func mouseDown(with e: NSEvent) {
         if e.modifierFlags.contains(.option) { window?.performDrag(with: e); return }
+        dragErases = erasing
+        if erasing { lastPoint = convert(e.locationInWindow, from: nil); erase(to: lastPoint); return }
         let path = NSBezierPath()
         path.lineWidth = 2.5
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
         path.move(to: convert(e.locationInWindow, from: nil))
-        strokes.append((path, pens[penIndex()].color))
+        let s: Stroke = (path, pens[penIndex()].color)
+        strokes.append(s)
+        done.append(.draw(s))
         undone.removeAll()
     }
 
     // A click without a drag leaves an invisible stroke; drop it so undo never skips nothing.
+    // An erase drag that removed something becomes one undo step.
     override func mouseUp(with e: NSEvent) {
-        if let p = strokes.last?.path, p.elementCount < 2 { strokes.removeLast() }
+        if dragErases {
+            if !erased.isEmpty { done.append(.erase(erased)); undone.removeAll(); erased = [] }
+            return
+        }
+        if let p = strokes.last?.path, p.elementCount < 2 { strokes.removeLast(); done.removeLast() }
+    }
+
+    // Remove every stroke within reach of the cursor's move from lastPoint to p (both ends included).
+    private func erase(to p: NSPoint) {
+        let a = lastPoint
+        lastPoint = p
+        var pts = [NSPoint](repeating: .zero, count: 3)
+        for i in strokes.indices.reversed() {
+            let path = strokes[i].path, r = eraserRadius + path.lineWidth / 2
+            let box = path.bounds.insetBy(dx: -r, dy: -r)
+            guard box.intersects(NSRect(x: min(a.x, p.x), y: min(a.y, p.y), width: abs(a.x - p.x), height: abs(a.y - p.y)).insetBy(dx: -0.5, dy: -0.5)) else { continue }
+            var prev = NSPoint.zero, hit = false
+            for k in 0..<path.elementCount {
+                _ = path.element(at: k, associatedPoints: &pts)
+                if dist(a, p, k == 0 ? pts[0] : prev, pts[0]) <= r { hit = true; break }
+                prev = pts[0]
+            }
+            if hit { erased.append((at: i, stroke: strokes.remove(at: i))); setNeedsDisplay(box) }
+        }
     }
 
     override func mouseDragged(with e: NSEvent) {
+        if dragErases { if !e.modifierFlags.contains(.option) { erase(to: convert(e.locationInWindow, from: nil)) }; return }
         guard let path = strokes.last?.path, !e.modifierFlags.contains(.option) else { return }
         let from = path.currentPoint
         let to = convert(e.locationInWindow, from: nil)
@@ -55,18 +117,35 @@ final class DrawView: NSView {
         }
     }
 
-    @objc func clear(_ sender: Any?) { strokes.removeAll(); undone.removeAll(); needsDisplay = true }
+    override func resetCursorRects() { if erasing { addCursorRect(bounds, cursor: eraserCursor) } }
+
+    // Clear is one undoable step: it records every stroke, top first, like an erase drag that hit them all.
+    @objc func clear(_ sender: Any?) {
+        guard !strokes.isEmpty else { return }
+        done.append(.erase(strokes.indices.reversed().map { (at: $0, stroke: strokes[$0]) }))
+        undone.removeAll()
+        strokes.removeAll()
+        needsDisplay = true
+    }
 
     @objc func undoStroke(_ sender: Any?) {
-        guard let p = strokes.popLast() else { NSSound.beep(); return }
-        undone.append(p)
-        setNeedsDisplay(p.path.bounds.insetBy(dx: -4, dy: -4))
+        guard let e = done.popLast() else { NSSound.beep(); return }
+        switch e {
+        case .draw(let s): strokes.removeLast(); setNeedsDisplay(s.path.bounds.insetBy(dx: -4, dy: -4))
+        case .erase(let list):   // put each stroke back where it was, in reverse order of removal
+            for (i, s) in list.reversed() { strokes.insert(s, at: i); setNeedsDisplay(s.path.bounds.insetBy(dx: -4, dy: -4)) }
+        }
+        undone.append(e)
     }
 
     @objc func redoStroke(_ sender: Any?) {
-        guard let p = undone.popLast() else { NSSound.beep(); return }
-        strokes.append(p)
-        setNeedsDisplay(p.path.bounds.insetBy(dx: -4, dy: -4))
+        guard let e = undone.popLast() else { NSSound.beep(); return }
+        switch e {
+        case .draw(let s): strokes.append(s); setNeedsDisplay(s.path.bounds.insetBy(dx: -4, dy: -4))
+        case .erase(let list):
+            for (i, s) in list { strokes.remove(at: i); setNeedsDisplay(s.path.bounds.insetBy(dx: -4, dy: -4)) }
+        }
+        done.append(e)
     }
 
     // Copy just the strokes, cropped, on a transparent background (PNG on the clipboard).
@@ -148,14 +227,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.tag = i
             item.state = i == penIndex() ? .on : .off
         }
+        pen.addItem(.separator())
+        let eraser = pen.addItem(withTitle: "Eraser", action: #selector(pickPen(_:)), keyEquivalent: "8")
+        eraser.target = self
+        eraser.tag = pens.count
         penItem.submenu = pen
         NSApp.mainMenu = main
     }
 
     // New strokes in every spacer use this color; strokes already drawn keep theirs.
+    // The Eraser item (tag pens.count) switches every spacer to erasing without forgetting the color.
     @objc func pickPen(_ sender: NSMenuItem) {
-        UserDefaults.standard.set(sender.tag, forKey: "pen")
+        erasing = sender.tag == pens.count
+        if !erasing { UserDefaults.standard.set(sender.tag, forKey: "pen") }
         sender.menu?.items.forEach { $0.state = $0 === sender ? .on : .off }
+        for w in windows { if let v = w.contentView { w.invalidateCursorRects(for: v) } }
     }
 }
 
